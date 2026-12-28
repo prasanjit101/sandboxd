@@ -16,6 +16,7 @@ agent = create_agent(model, tools=tools(name="chat-42"))     # LangGraph: gives 
   Keeping and copying files, internet access, limits, errors.
 - **[Set it up and run it](docs/setup.md)**: a new server in one command, keys for other people, who used how much,
   backups, problems.
+- **[Have it reviewed](docs/security-review.md)**: a brief for a security reviewer, with what we know is weak.
 - **[Develop it](docs/development.md)**: how it works, building, tests and benchmarks, and why things are the way they are.
 
 ## What you get

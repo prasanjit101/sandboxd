@@ -170,6 +170,7 @@ df -h /var/lib/sandboxd               # room for disks and saves?
 - **A server of its own.** If somebody breaks out of a sandbox, they are root on that server.
 - **A security review by someone else.** Isolation comes from gVisor, which is made for this and widely used for it. But the
   service around it is new, runs as root, and so far only its authors have tested it. Nobody has tried to break out.
+  There is a [brief for the reviewer](security-review.md).
 - **Decide what they may reach.** `any` lets them attack others from your address. Start with `packages`.
 - **Give few hours of processor time at first,** and look at the usage. Free computers attract miners within days.
 - **Say what happens with their data,** and delete it when they ask. You need terms of use and an address for complaints.
