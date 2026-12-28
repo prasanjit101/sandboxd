@@ -89,6 +89,7 @@ struct User {
     name: String,
     max: usize,
     internet: String, // what `allow` may ask for: none, packages or any
+    cpu_hours: f64,   // a month
 }
 
 struct App {
@@ -492,11 +493,13 @@ async fn fill(slots: Arc<Semaphore>, ready: mpsc::Sender<Sandbox>) {
 async fn tend(app: Arc<App>) {
     loop {
         sleep(Duration::from_secs(5)).await;
+        let users: Vec<User> = users().into_iter().map(|(u, _)| u).collect();
+        let used_up = |e: &Entry| users.iter().any(|u| u.name == e.owner && app.has_used_up(u));
         let all = app.sandboxes.lock().unwrap();
-        for (id, _) in all.iter().filter(|(_, e)| e.is_over() || e.has_to_save()) {
+        for (id, stop) in all.iter().map(|(id, e)| (id, used_up(e))).filter(|(id, stop)| *stop || all[*id].is_over() || all[*id].has_to_save()) {
             let (app, id) = (app.clone(), id.clone());
             tokio::spawn(async move {
-                if let Err((_, e)) = app.tend_one(&id).await {
+                if let Err((_, e)) = app.tend_one(&id, stop).await {
                     log!("{id}: {e}");
                 }
             });
@@ -583,12 +586,17 @@ impl App {
         Ok(())
     }
 
-    async fn tend_one(&self, id: &str) -> Result<(), Error> {
+    async fn tend_one(&self, id: &str, stop: bool) -> Result<(), Error> {
         let Some(entry) = self.sandboxes.lock().unwrap().get(id).cloned() else { return Ok(()) };
         let _lock = match &entry.save {
             Some(s) => Some(self.lock(s).await),
             None => None,
         };
+        if stop {
+            // Saved if possible, but not going on if not, or that would be a way around the limit.
+            let saved = self.end(id, true).await;
+            return if saved.is_err() { self.end(id, false).await } else { Ok(()) };
+        }
         // It may have been used or saved while this waited.
         if entry.is_over() {
             self.end(id, true).await
@@ -628,6 +636,9 @@ impl App {
     }
 
     async fn create(&self, user: User, q: Create) -> Result<Value, Error> {
+        if self.has_used_up(&user) {
+            return Err((StatusCode::TOO_MANY_REQUESTS, format!("you have used your {} hours of processor time this month", user.cpu_hours)));
+        }
         let allow = domains(&user, &q.allow)?;
         let save = q.name.map(|n| Save::new(&user, &n)).transpose()?;
         let source = q.copy_of.map(|n| Save::new(&user, &n)).transpose()?;
@@ -836,20 +847,24 @@ async fn write(State(app): State<Arc<App>>, Extension(user): Extension<User>, Pa
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Our own key is in .env, other people's are in `users`. That is read every time, so changes count at once.
-fn find_user(token: &[u8]) -> Option<User> {
-    let own = format!("main {} any {}", max_sandboxes(), env::var("SANDBOXD_TOKEN").unwrap_or_default());
+/// All users and their keys. Ours is in .env, other people's are in `users`. That is read every time, so
+/// changes count at once.
+fn users() -> Vec<(User, String)> {
+    let own = format!("main {} any inf {}", max_sandboxes(), env::var("SANDBOXD_TOKEN").unwrap_or_default());
     let others = fs::read_to_string(format!("{HOME}/users")).unwrap_or_default();
-    let mut found = None;
-    for line in others.lines().chain([&*own]) {
-        let [name, max, internet, key] = line.split_whitespace().collect::<Vec<_>>()[..] else { continue };
-        // Compares everything, so timing says nothing about the key.
-        let differ = token.iter().zip(key.as_bytes()).fold(token.len() ^ key.len(), |d, (a, b)| d | (a ^ b) as usize);
-        if differ == 0 && key.len() >= 32 && !line.starts_with('#') {
-            found = Some(User { name: name.into(), max: max.parse().unwrap_or(0), internet: internet.into() });
-        }
-    }
-    found
+    let user = |line: &str| {
+        let [name, max, internet, cpu_hours, key] = line.split_whitespace().collect::<Vec<_>>()[..] else { return None };
+        let (max, cpu_hours) = (max.parse().unwrap_or(0), cpu_hours.parse().unwrap_or(0.));
+        let user = User { name: name.into(), max, internet: internet.into(), cpu_hours };
+        (key.len() >= 32 && !line.starts_with('#')).then(|| (user, key.into()))
+    };
+    others.lines().chain([&*own]).filter_map(user).collect()
+}
+
+fn find_user(token: &[u8]) -> Option<User> {
+    // Compares everything, so timing says nothing about the key.
+    let same = |key: &str| token.iter().zip(key.as_bytes()).fold(token.len() ^ key.len(), |d, (a, b)| d | (a ^ b) as usize) == 0;
+    users().into_iter().fold(None, |found, (user, key)| if same(&key) { Some(user) } else { found })
 }
 
 async fn auth(mut req: Request, next: Next) -> Result<Response, Error> {

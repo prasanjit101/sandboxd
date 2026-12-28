@@ -187,8 +187,9 @@ cat <<EOF
 
 sandboxd runs at https://$domain
 Its key is SANDBOXD_TOKEN in /opt/services/sandboxd/.env on the server.
-To add a user, who may have 3 sandboxes at once with internet access to package registries:
+To add a user, who may have 3 sandboxes at once, internet access to package registries, and 20 hours of
+processor time a month:
 
   ssh $target 'key=\$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n"); umask 077
-    echo "alice 3 packages \$key" >>/opt/services/sandboxd/users; echo "\$key"'
+    echo "alice 3 packages 20 \$key" >>/opt/services/sandboxd/users; echo "\$key"'
 EOF

@@ -1,5 +1,5 @@
 //! What each user used, day by day. Kept in usage/<day>.json and written every minute.
-use crate::{App, Entry, Save, Sandbox, state_dir, unit_cgroup};
+use crate::{App, Entry, Save, Sandbox, User, state_dir, unit_cgroup};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, process::Command, sync::atomic::Ordering::Relaxed, time::Instant};
 
@@ -19,6 +19,7 @@ type Users = BTreeMap<String, Totals>;
 pub struct Usage {
     day: String,
     pub users: Users,
+    before: BTreeMap<String, f64>, // seconds of processor time this month, without today
     saves_counted: Instant,
 }
 
@@ -52,7 +53,9 @@ impl Usage {
     pub fn load() -> io::Result<Usage> {
         fs::create_dir_all(format!("{}/usage", state_dir()))?;
         let day = today();
-        Ok(Usage { users: read(&day), day, saves_counted: Instant::now() })
+        let seconds = |days: Users| days.iter().filter(|(d, _)| **d != day).map(|(_, t)| t.cpu_seconds).sum();
+        let before = report(&day[..7], None).into_iter().map(|(user, days)| (user, seconds(days))).collect();
+        Ok(Usage { users: read(&day), before, day, saves_counted: Instant::now() })
     }
 
     fn write(&self) -> io::Result<()> {
@@ -102,12 +105,17 @@ impl App {
             }
         }
         usage.write()?;
-        let day = today();
-        if day != usage.day {
-            usage.users = Users::new();
-            usage.day = day;
+        if today() != usage.day {
+            *usage = Usage::load()?;
         }
         Ok(())
+    }
+
+    /// Up to a minute late.
+    pub fn has_used_up(&self, user: &User) -> bool {
+        let usage = self.usage.lock().unwrap();
+        let today = usage.users.get(&user.name).map_or(0., |t| t.cpu_seconds);
+        usage.before.get(&user.name).unwrap_or(&0.) + today >= user.cpu_hours * 3600.
     }
 }
 

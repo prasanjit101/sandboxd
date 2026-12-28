@@ -82,7 +82,8 @@ After any change to `src/`, `agent.py` or `packages.txt`:
 cargo build --release && systemctl restart sandboxd && tests/check.py
 ```
 
-This restarts the service for everybody who uses it. Files in `python/` need no build.
+This restarts the service for everybody who uses it. Files in `python/` need no build. When the checks pass, commit. The
+repository is only on this machine; `.gitignore` keeps keys and everything built out of it.
 
 **What is installed in sandboxes:** edit `Dockerfile`, run `./build-rootfs.sh`, restart. Saves go on working: they hold only what
 differs from the image, and the user's version of a file wins.
@@ -189,6 +190,5 @@ Each of these was measured, or was a bug.
 | An address for servers in a sandbox | Somebody has to look at what an agent built |
 | An MCP server | An agent that isn't written in Python needs it. The standard changed a lot in 2026 |
 | Copies of saves in the cloud | `rclone` isn't enough any more |
-| A monthly limit per user | Before strangers get keys |
 | Several servers | One isn't enough |
 | E2B's API | Tools made for E2B should run here |

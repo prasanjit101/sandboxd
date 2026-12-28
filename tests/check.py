@@ -342,12 +342,12 @@ assert api("DELETE", "/saved/" + name)[0] == 404
 
 # Several users: each sees only their own sandboxes, up to their limit. `users` counts at once
 users = root / "users"
-for who in "alice", "bob":  # left by a run that failed
+for who in "alice", "bob", "carol":  # left by a run that failed
     shutil.rmtree(f"/var/lib/sandboxd/saved/check-{who}", ignore_errors=True)
 before = users.read_text() if users.exists() else None
 alice, bob = os.urandom(20).hex(), os.urandom(20).hex()  # real keys for a moment, perhaps on a public server
 users.touch(0o600)
-users.write_text((before or "") + f"check-alice 2 packages {alice}\ncheck-bob 1 none {bob}\n")
+users.write_text((before or "") + f"check-alice 2 packages 1000 {alice}\ncheck-bob 1 none 1000 {bob}\n")
 try:
     theirs = "/sandboxes/" + api("POST", "/sandboxes?allow=packages", token=alice)[1]["id"]
     assert api("POST", theirs + "/exec", {"cmd": "echo secret >f"}, token=alice)[0] == 200
@@ -420,6 +420,52 @@ try:
     for who in alice, bob:
         assert api("DELETE", "/saved/plan", token=who)[0] == 204
         assert api("GET", "/saved", token=who) == (200, [])
+    # Hours of processor time are limited, also for what runs already
+    carol = os.urandom(20).hex()
+    others = users.read_text()
+
+    def allow_carol(more):
+        hours = (used(token, "check-carol").get("cpu_seconds", 0) + more) / 3600
+        users.write_text(others + f"check-carol 2 none {hours:.6f} {carol}\n")
+
+    def wait_for_end(sb):
+        for _ in range(12):
+            used(token)  # counts now, not only every minute
+            time.sleep(1)
+            if api("GET", sb + "/files?path=f", token=carol)[0] == 404:
+                return True
+
+    allow_carol(3)
+    theirs = "/sandboxes/" + api("POST", "/sandboxes?name=mine", token=carol)[1]["id"]
+    assert api("PUT", theirs + "/files?path=f", b"kept", token=carol)[0] == 204
+    assert not wait_for_end(theirs), "within the limit"
+    with ThreadPoolExecutor(1) as pool:
+        mining = pool.submit(api, "POST", theirs + "/exec", {"cmd": "timeout 50 yes >/dev/null"}, carol)
+        assert wait_for_end(theirs) and mining.result()[0] == 410
+    status, why = api("POST", "/sandboxes?name=mine", token=carol)
+    assert status == 429 and b"processor time" in why, (status, why)
+    allow_carol(1000)
+    theirs = "/sandboxes/" + api("POST", "/sandboxes?name=mine", token=carol)[1]["id"]
+    assert api("GET", theirs + "/files?path=f", token=carol) == (200, b"kept")
+    assert api("POST", theirs + "/exec", {"cmd": "mkfifo p; (timeout 60 yes >/dev/null) >/dev/null 2>&1 &"}, token=carol)[0] == 200
+    users.write_text(others + f"check-carol 2 none 0 {carol}\n")  # stops everything at once
+    assert wait_for_end(theirs)
+    if "--full" in sys.argv:  # what was used on earlier days of the month counts
+        earlier = Path(time.strftime("/var/lib/sandboxd/usage/%Y-%m-00.json", time.gmtime()))
+        try:
+            allow_carol(3600)
+            assert api("POST", "/sandboxes?name=mine", token=carol)[0] == 200
+            earlier.write_text('{"check-carol": {"cpu_seconds": 3700}}')
+            assert os.system("systemctl restart sandboxd") == 0
+            time.sleep(1)
+            assert api("POST", "/sandboxes?name=mine", token=carol)[0] == 429
+        finally:
+            earlier.unlink(missing_ok=True)
+            assert os.system("systemctl restart sandboxd") == 0
+            time.sleep(1)
+        sb = new()
+    allow_carol(1000)
+    assert api("DELETE", "/saved/mine", token=carol)[0] == 204
 finally:
     users.write_text(before) if before else users.unlink()
 assert api("GET", "/sandboxes", token=alice)[0] == 401

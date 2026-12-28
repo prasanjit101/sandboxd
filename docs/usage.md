@@ -148,6 +148,7 @@ like this is reachable from other calls to the same sandbox (`curl localhost:300
 | Output | The last 1 MB of each of stdout and stderr, then `truncated` is true |
 | One file through the API | 16 MB. Larger ones: let the sandbox download them, or send parts |
 | Installed | Python 3.13 with pip, uv and pytest, Node 26 with npm, pnpm and yarn, git, gcc, g++, make, curl, ripgrep, jq, tmux |
+| Processor time a month | What your key allows. When it is used up your sandboxes are saved and ended. `usage()` shows it |
 | User | `user`, not root: `pip install` and `npm install -g` work, `apt install` doesn't |
 | Speed | Starting programs and reading many small files is slower than on a normal machine, see [the numbers](development.md#speed) |
 
@@ -207,6 +208,6 @@ The body says what is wrong. In Python they raise `SandboxError` with a `status`
 | 409 | The name is taken, or runs with another `allow` |
 | 410 | The sandbox died, probably out of memory. The command may have done half of its work |
 | 413 | More than 16 MB |
-| 429 | You have as many sandboxes as your key allows |
+| 429 | You have as many sandboxes as your key allows, or have used your hours of processor time this month |
 | 503 | All sandboxes of the server are in use, or it is restarting. Try again |
 | 507 | The files can't be saved: too many, too large, or you have more than 5 GB of saves |

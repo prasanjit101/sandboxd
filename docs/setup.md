@@ -60,7 +60,7 @@ The key in `.env` is yours. It may do everything and sees everybody's usage. Oth
 
 ```sh
 cd /opt/services/sandboxd; touch users; chmod 600 users
-echo "alice 3 packages $(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >> users
+echo "alice 3 packages 20 $(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >> users
 ```
 
 | | |
@@ -68,11 +68,16 @@ echo "alice 3 packages $(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >
 | `alice` | Name: letters, digits, `-` and `_`. Saves and usage belong to it, so don't give it to somebody else later |
 | `3` | How many sandboxes at once |
 | `packages` | What `allow` they may use: `none`, `packages` or `any` |
+| `20` | Hours of processor time a month (UTC), or `inf`. Ordinary agents use little: 200 sandboxes of sandboxd's own tests took 0.2 |
 | the rest | Their key, at least 32 characters. Send it over a safe channel, with the address |
 
 Changes count at once, without a restart. Nobody sees or reaches the sandboxes and saves of others.
 
-**Take a key away:** delete the line. Sandboxes that still run can't be used any more and end when they expire.
+Who has used up their hours gets no new sandbox, and those that run are saved and ended within a minute. If one can't be saved,
+what changed since its last save is lost. The files are there again when the next month starts or you raise the number.
+
+**Stop somebody at once:** set their hours to `0`.
+**Take a key away:** do that first, wait a minute, then delete the line.
 **Delete all of somebody's data:** after that, `rm -r /var/lib/sandboxd/saved/alice`.
 **Replace your own key:** change it in `.env`, then `systemctl restart sandboxd`.
 
@@ -88,7 +93,7 @@ By user: sandboxes started, hours they existed, hours of processor time, gigabyt
 times hours. Much processor time for few sandboxes can mean somebody is mining.
 
 The details by day are in `/var/lib/sandboxd/usage/<day>.json` (UTC), written every minute. `check-alice` and `check-bob`
-are the test users of `tests/check.py`. Usage is counted, not limited: a user may keep their sandboxes busy all month.
+are test users of `tests/check.py`, as is `check-carol`.
 
 ## Change limits
 
@@ -166,6 +171,6 @@ df -h /var/lib/sandboxd               # room for disks and saves?
 - **A security review by someone else.** Isolation comes from gVisor, which is made for this and widely used for it. But the
   service around it is new, runs as root, and so far only its authors have tested it. Nobody has tried to break out.
 - **Decide what they may reach.** `any` lets them attack others from your address. Start with `packages`.
-- **Watch usage.** There is no monthly limit per user yet. Free computers attract miners within days.
+- **Give few hours of processor time at first,** and look at the usage. Free computers attract miners within days.
 - **Say what happens with their data,** and delete it when they ask. You need terms of use and an address for complaints.
 - **There is no limit on requests per second,** and one server has no replacement when it fails.
