@@ -24,23 +24,19 @@ and billing belong in a program on top of it.
 The plan for now: others run sandboxd on their own servers. You host it only for your own clients. Hosting it for strangers can come
 later, and needs all of step 2 before the first of them.
 
-Done on 28 December 2026: the license (Apache-2.0), [how to report a security problem](../SECURITY.md), limits on requests, and the email
-address in the commits. There are no keys in the files or the history.
+The repository is public on GitHub since 28 December 2026, with a license (Apache-2.0), limits on requests and
+[private reports of security problems](../SECURITY.md). There are no keys in the files or the history.
 
-When the repository becomes public:
-
-- **Turn on private reports** on GitHub: Settings > Security > Private vulnerability reporting. SECURITY.md relies on it.
-- **Keep the warning in the README** that nobody has reviewed the security yet.
+**Keep the warning in the README** that nobody has reviewed the security, until somebody has.
 
 ## Step 0: find out cheaply
 
 Before building anything:
 
-1. **Copy this repository to a private remote.** It exists only on this machine.
-2. **Run `deploy.sh` on a real server.** So far it ran only in a container.
-3. **Let a real agent work for some hours** in a sandbox there, with a real model. Watch memory, disk and saves. Tests so far
+1. **Run `deploy.sh` on a real server.** So far it ran only in a container.
+2. **Let a real agent work for some hours** in a sandbox there, with a real model. Watch memory, disk and saves. Tests so far
    lasted seconds and used a stand-in for the model.
-4. **Find one friendly business** and write down which tools its agent needs. That decides how secrets have to work.
+3. **Find one friendly business** and write down which tools its agent needs. That decides how secrets have to work.
 
 ## Step 1: needed for the first client
 

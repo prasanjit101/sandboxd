@@ -83,7 +83,7 @@ cargo build --release && systemctl restart sandboxd && tests/check.py
 ```
 
 This restarts the service for everybody who uses it. Files in `python/` need no build. When the checks pass, commit. The
-repository is only on this machine; `.gitignore` keeps keys and everything built out of it.
+repository is public on GitHub; `.gitignore` keeps keys and everything built out of it.
 
 **What is installed in sandboxes:** edit `Dockerfile`, run `./build-rootfs.sh`, restart. Saves go on working: they hold only what
 differs from the image, and the user's version of a file wins.

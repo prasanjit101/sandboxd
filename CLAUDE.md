@@ -11,4 +11,4 @@ gVisor sandboxes for AI agents. [How it works, building and tests](docs/developm
 - **A bug gets a check in `tests/check.py` that fails, then the fix.** Read "Why it is like this" in docs/development.md before you
   simplify something odd.
 - **[docs/roadmap.md](docs/roadmap.md) is a proposal.** Don't build from it unless asked.
-- This repository will be public: no private names, addresses or clients' data in files or commits.
+- **This repository is public on GitHub:** no private names, addresses or clients' data in files or commits.
