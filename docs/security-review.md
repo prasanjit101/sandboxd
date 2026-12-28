@@ -19,7 +19,7 @@ It is small, new, and written largely by an AI (Claude). Its authors tested it. 
 
 | | Lines |
 | --- | ---: |
-| `src/main.rs`, `src/usage.rs`: the service, Rust, no `unsafe` | 1,090 |
+| `src/main.rs`, `src/usage.rs`: the service, Rust, no `unsafe` | 1,180 |
 | `agent.py`: runs commands inside the sandbox. The attacker controls it | 140 |
 | `deploy.sh`: sets up the server | 200 |
 | `sandboxd.service`, `Dockerfile`, `build-rootfs.sh` | 80 |
@@ -93,6 +93,8 @@ In the order in which we worry.
 
 **6. Using up what is shared**
 - Memory, processors, disk and threads are capped per sandbox and for all together. What isn't: see below.
+- Requests are limited per user, per second, at once and by size (`limit`, `Share::take`, `Taken`). Is there memory that a user can make
+  `sandboxd` hold and that doesn't count?
 
 **7. The server** (`deploy.sh`, `sandboxd.service`)
 - Keys and rights of files, the firewall, Caddy's configuration, updates.
@@ -101,8 +103,9 @@ In the order in which we worry.
 
 No need to report these, but tell us if one is worse than we think.
 
-- **Requests are not limited**, neither per second nor at once. We expect that many 16 MB uploads at the same time can use up the
-  service's memory and end it for everybody.
+- **Limits on requests are per user, and not for all together.** Many users who do their worst at the same time can still use up the
+  service's memory and end it for everybody. Requests with a wrong key are refused, but not counted.
+- **Answers of commands count by number, not by size.** They have at most 2 MB, but a replaced `agent.py` can send 32 MB for each call.
 - **A name on the list is not checked against what is behind it.** On shared CDNs an allowed name can lead to other sites. We
   compare only the name in `CONNECT`.
 - **With `allow=*` or a name that leads there, a sandbox reaches the server's own public address**, like anyone on the internet.

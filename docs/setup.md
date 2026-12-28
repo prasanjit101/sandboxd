@@ -174,4 +174,4 @@ df -h /var/lib/sandboxd               # room for disks and saves?
 - **Decide what they may reach.** `any` lets them attack others from your address. Start with `packages`.
 - **Give few hours of processor time at first,** and look at the usage. Free computers attract miners within days.
 - **Say what happens with their data,** and delete it when they ask. You need terms of use and an address for complaints.
-- **There is no limit on requests per second,** and one server has no replacement when it fails.
+- **One server has no replacement when it fails.**

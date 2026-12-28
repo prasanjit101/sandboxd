@@ -147,6 +147,8 @@ like this is reachable from other calls to the same sandbox (`curl localhost:300
 | One call | 60 seconds. `timeout_s` changes that, up to an hour |
 | Output | The last 1 MB of each of stdout and stderr, then `truncated` is true |
 | One file through the API | 16 MB. Larger ones: let the sandbox download them, or send parts |
+| One command | 1 MB. Send larger input as a file |
+| Requests | 200 per second. At once 16 for each sandbox your key allows, and 16 more. 64 MB of large files at once: more waits up to 10 seconds. An answer counts until you have read it |
 | Installed | Python 3.13 with pip, uv and pytest, Node 26 with npm, pnpm and yarn, git, gcc, g++, make, curl, ripgrep, jq, tmux |
 | Processor time a month | What your key allows. When it is used up your sandboxes are saved and ended. `usage()` shows it |
 | User | `user`, not root: `pip install` and `npm install -g` work, `apt install` doesn't |
@@ -207,7 +209,7 @@ The body says what is wrong. In Python they raise `SandboxError` with a `status`
 | 404 | No such sandbox: it ended or expired. Nothing was run |
 | 409 | The name is taken, or runs with another `allow` |
 | 410 | The sandbox died, probably out of memory. The command may have done half of its work |
-| 413 | More than 16 MB |
-| 429 | You have as many sandboxes as your key allows, or have used your hours of processor time this month |
+| 413 | A file of more than 16 MB, or a command of more than 1 MB |
+| 429 | You have as many sandboxes as your key allows, have used your hours of processor time this month, or sent [too many requests](#limits). The body says which |
 | 503 | All sandboxes of the server are in use, or it is restarting. Try again |
 | 507 | The files can't be saved: too many, too large, or you have more than 5 GB of saves |

@@ -3,13 +3,14 @@ mod usage;
 
 use axum::{
     Extension, Json, Router,
-    body::Bytes,
+    body::{Body, Bytes, HttpBody},
     extract::{DefaultBodyLimit, Path, Query, Request, State},
-    http::{StatusCode, header::AUTHORIZATION},
-    middleware::{Next, from_fn},
+    http::{Method, StatusCode, header::AUTHORIZATION},
+    middleware::{Next, from_fn, from_fn_with_state},
     response::Response,
     routing::{get, post, put},
 };
+use http_body::{Frame, SizeHint};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -18,12 +19,13 @@ use std::{
     io::{Read, Write},
     net::{IpAddr, SocketAddr},
     os::unix::fs::PermissionsExt,
-    pin::pin,
+    pin::{Pin, pin},
     process::Stdio,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
+    task::{Context, Poll},
     time::{Duration, UNIX_EPOCH},
 };
 use tokio::{
@@ -47,6 +49,11 @@ const SAVE_EVERY: Duration = Duration::from_secs(30); // while it is used, so th
 const SAVE_LIMIT: Duration = Duration::from_secs(300); // less than TimeoutStopSec in sandboxd.service
 const MAX_TAR: u64 = 3 << 30;
 const MAX_FRAME: usize = 16 << 20; // MAX_FILE in agent.py
+const MAX_COMMAND: usize = 1 << 20;
+// What one user may ask of us, so that they can't use up what the others need. More is refused.
+const CALLS: usize = 16; // at once, for each sandbox their key allows, and as many again
+const BYTES: usize = 4 * MAX_FRAME; // of large requests and answers at once. This is our memory. Waits a while first
+const RATE: f64 = 200.; // requests per second, twice as many for a moment
 
 type Error = (StatusCode, String);
 static STOPPING: AtomicBool = AtomicBool::new(false);
@@ -90,7 +97,24 @@ struct User {
     max: usize,
     internet: String, // what `allow` may ask for: none, packages or any
     cpu_hours: f64,   // a month
+    taken: Option<Arc<Taken>>,
 }
+
+/// What a user's requests take at the moment.
+struct Share {
+    calls: Arc<()>, // one more reference for each
+    bytes: Arc<Semaphore>,
+    recent: Mutex<(f64, Instant)>, // requests, going down by RATE each second
+}
+
+/// What one request takes. It is given back when all is gone that holds it: the request, work that goes on
+/// after the client hung up, and the answer, which stays in memory until the client has read it.
+struct Taken {
+    _call: Arc<()>,
+    _bytes: Option<OwnedSemaphorePermit>,
+}
+
+struct Answered(Body, #[allow(dead_code)] Arc<Taken>);
 
 struct App {
     slots: Arc<Semaphore>,
@@ -99,6 +123,7 @@ struct App {
     sandboxes: Mutex<HashMap<String, Arc<Entry>>>, // in memory: only named ones outlive a restart, as saves
     starting: Mutex<Vec<String>>, // the users of sandboxes that are about to be in `sandboxes`
     locks: Mutex<HashMap<Save, Arc<tokio::sync::Mutex<()>>>>, // ponytail: never shrinks, some 200 bytes per name
+    shares: Mutex<HashMap<String, Arc<Share>>>, // by user
 }
 
 /// Where the files of a named sandbox are kept.
@@ -710,6 +735,7 @@ impl App {
         let (_here, gone) = oneshot::channel();
         entry.touch();
         let task = tokio::spawn(async move {
+            let _taken = user.taken;
             let mut call = pin!(entry.sandbox.call(req, &data, gone));
             let mut answer = timeout(Duration::from_secs(seconds + 5), &mut call).await;
             if answer.is_err() {
@@ -861,7 +887,7 @@ fn users() -> Vec<(User, String)> {
     let user = |line: &str| {
         let [name, max, internet, cpu_hours, key] = line.split_whitespace().collect::<Vec<_>>()[..] else { return None };
         let (max, cpu_hours) = (max.parse().unwrap_or(0), cpu_hours.parse().unwrap_or(0.));
-        let user = User { name: name.into(), max, internet: internet.into(), cpu_hours };
+        let user = User { name: name.into(), max, internet: internet.into(), cpu_hours, taken: None };
         (key.len() >= 32 && !line.starts_with('#')).then(|| (user, key.into()))
     };
     others.lines().chain([&*own]).filter_map(user).collect()
@@ -881,6 +907,70 @@ async fn auth(mut req: Request, next: Next) -> Result<Response, Error> {
     let user = given.and_then(find_user).ok_or((StatusCode::UNAUTHORIZED, "wrong or missing token".into()))?;
     req.extensions_mut().insert(user);
     Ok(next.run(req).await)
+}
+
+impl Default for Share {
+    fn default() -> Share {
+        Share { calls: Default::default(), bytes: Semaphore::new(BYTES).into(), recent: (0., Instant::now()).into() }
+    }
+}
+
+impl Share {
+    async fn take(&self, most: usize, bytes: usize) -> Result<Taken, &'static str> {
+        {
+            let mut recent = self.recent.lock().unwrap();
+            let n = (recent.0 - RATE * recent.1.elapsed().as_secs_f64()).max(0.);
+            *recent = (n, Instant::now());
+            if n >= 2. * RATE {
+                return Err("too many requests per second");
+            }
+            recent.0 += 1.;
+        }
+        let _call = self.calls.clone();
+        if Arc::strong_count(&_call) - 1 > most {
+            return Err("too many requests at once");
+        }
+        // Small ones don't wait behind large ones. `most` is enough for them.
+        let _bytes = match bytes {
+            0..=0xffff => None,
+            _ => {
+                let free = self.bytes.clone().acquire_many_owned(bytes.min(BYTES) as u32);
+                Some(timeout(Duration::from_secs(10), free).await.map_err(|_| "too many large files at once")?.unwrap())
+            }
+        };
+        Ok(Taken { _call, _bytes })
+    }
+}
+
+impl HttpBody for Answered {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        Pin::new(&mut self.0).poll_frame(cx)
+    }
+
+    // is_end_stream() stays false: then hyper keeps this until all is sent, and not only until it has read it.
+
+    fn size_hint(&self) -> SizeHint {
+        self.0.size_hint()
+    }
+}
+
+/// Comes after auth().
+async fn limit(State(app): State<Arc<App>>, Extension(mut user): Extension<User>, mut req: Request, next: Next) -> Result<Response, Error> {
+    let share = app.shares.lock().unwrap().entry(user.name.clone()).or_default().clone();
+    let body = req.body().size_hint().upper().map_or(MAX_FRAME, |n| n.min(MAX_FRAME as u64) as usize);
+    let bytes = match req.uri().path() {
+        path if path.ends_with("/exec") => 16 * body, // JSON takes much more memory than it is long
+        path if path.ends_with("/files") && req.method() != Method::PUT => MAX_FRAME, // its size isn't known yet
+        _ => body,
+    };
+    let taken = share.take(CALLS.saturating_mul(user.max.saturating_add(1)), bytes).await;
+    let taken = Arc::new(taken.map_err(|e| (StatusCode::TOO_MANY_REQUESTS, e.to_string()))?);
+    user.taken = Some(taken.clone());
+    req.extensions_mut().insert(user);
+    Ok(next.run(req).await.map(|body| Body::new(Answered(body, taken))))
 }
 
 /// systemd sends SIGTERM only to us, and waits for this before it kills the sandboxes.
@@ -937,7 +1027,7 @@ async fn main() -> io::Result<()> {
         }
     }
     let slots = Arc::new(Semaphore::new(max_sandboxes()));
-    let app = Arc::new(App { usage: Usage::load()?.into(), slots: slots.clone(), ready: rx.into(), sandboxes: Default::default(), starting: Default::default(), locks: Default::default() });
+    let app = Arc::new(App { usage: Usage::load()?.into(), slots: slots.clone(), ready: rx.into(), sandboxes: Default::default(), starting: Default::default(), locks: Default::default(), shares: Default::default() });
     tokio::spawn(fill(slots, tx));
     tokio::spawn(tend(app.clone()));
     tokio::spawn(measure(app.clone()));
@@ -945,12 +1035,13 @@ async fn main() -> io::Result<()> {
     let router = Router::new()
         .route("/sandboxes", post(create).get(list))
         .route("/sandboxes/{id}", axum::routing::delete(delete))
-        .route("/sandboxes/{id}/exec", post(exec))
+        .route("/sandboxes/{id}/exec", post(exec).layer(DefaultBodyLimit::max(MAX_COMMAND)))
         .route("/sandboxes/{id}/files", get(read).merge(put(write)))
         .route("/usage", get(usage))
         .route("/saved", get(saved))
         .route("/saved/{name}", axum::routing::delete(forget))
         .layer(DefaultBodyLimit::max(MAX_FRAME))
+        .layer(from_fn_with_state(app.clone(), limit))
         .layer(from_fn(auth))
         .with_state(app);
     axum::serve(TcpListener::bind("127.0.0.1:8030").await?, router).await

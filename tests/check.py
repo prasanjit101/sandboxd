@@ -425,6 +425,46 @@ try:
     for who in alice, bob:
         assert api("DELETE", "/saved/plan", token=who)[0] == 204
         assert api("GET", "/saved", token=who) == (200, [])
+    # Nobody can use up what the others need. An answer counts until it is read, a request also after its client hung up
+    theirs, stuck = ("/sandboxes/" + api("POST", "/sandboxes", token=alice)[1]["id"] for _ in range(2))
+    assert api("PUT", theirs + "/files?path=big", bytes(16 << 20), token=alice)[0] == 204
+    assert api("POST", theirs + "/exec", {"cmd": "x" * (1 << 20)}, token=alice)[0] == 413
+    api("POST", stuck + "/exec", {"cmd": "sleep .2 && kill -STOP $(pgrep -f 'python3 -Ic') &"}, token=alice)
+    time.sleep(1)
+    for _ in range(2):
+        try:
+            api("PUT", stuck + "/files?path=big", bytes(16 << 20), token=alice, timeout=0.5)
+            assert False, "it should be stuck"
+        except TimeoutError:
+            pass
+    unread = [http.client.HTTPConnection("127.0.0.1", 8030) for _ in range(2)]
+    for c in unread:
+        c.request("GET", theirs + "/files?path=big", headers={"Authorization": f"Bearer {alice}"})
+    with ThreadPoolExecutor(64) as pool:
+        start = time.time()
+        fifth = pool.submit(api, "GET", theirs + "/files?path=big", None, alice)
+        time.sleep(0.2)
+        assert api("POST", theirs + "/exec", {"cmd": "echo hi"}, token=alice)[0] == 200
+        assert api("PUT", sb + "/files?path=big", bytes(16 << 20))[0] == 204  # another user
+        assert time.time() - start < 3
+        status, why = fifth.result()
+        assert status == 429 and b"large files" in why, (status, why[:99])
+        for c in unread:
+            c.close()
+        time.sleep(0.2)
+        assert api("GET", theirs + "/files?path=big", token=alice)[0] == 200
+        assert api("DELETE", stuck, token=alice)[0] == 204
+        time.sleep(1)
+        # 48 at once, for a key that allows 2 sandboxes
+        calls = [pool.submit(api, "POST", theirs + "/exec", {"cmd": "sleep 3"}, alice) for _ in range(60)]
+        time.sleep(1.5)
+        assert api("GET", "/sandboxes", token=alice)[0] == 429 and api("GET", "/sandboxes", token=bob)[0] == 200
+        assert sorted(c.result()[0] for c in calls) == [200] * 48 + [429] * 12
+        # 200 a second
+        fast = list(pool.map(lambda _: api("GET", "/sandboxes", token=alice)[0], range(2000)))
+        assert set(fast) == {200, 429} and api("GET", "/sandboxes", token=bob)[0] == 200, set(fast)
+    time.sleep(1)
+    assert api("DELETE", theirs, token=alice)[0] == 204
     # Hours of processor time are limited, also for what runs already
     carol = os.urandom(20).hex()
     others = users.read_text()

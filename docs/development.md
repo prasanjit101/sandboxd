@@ -172,6 +172,8 @@ Each of these was measured, or was a bug.
   what starts while it looks.
 - *Calls run in a task of their own:* a client that hangs up would otherwise leave things half done.
 - */tmp/.on-disk in the image:* gVisor puts an empty `/tmp` into memory.
+- *A request counts for its user until its answer is read* (`limit`, `Taken`): downloads that nobody read took 16 MB each, and 150 of
+  them would have ended the service. Also when the client hangs up, as the work goes on for up to 20 seconds.
 
 **Saving**
 - *`runsc tar`, not `fscheckpoint`:* that is faster, but its files can be damaged without anyone noticing, and only the same version
