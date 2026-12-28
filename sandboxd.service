@@ -1,0 +1,42 @@
+[Unit]
+Description=sandboxd — gVisor sandboxes for AI agents (127.0.0.1:8030)
+After=network.target
+
+[Service]
+EnvironmentFile=/opt/services/sandboxd/.env
+ExecStart=/opt/services/sandboxd/target/release/sandboxd
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=sandboxd
+StateDirectory=sandboxd
+StateDirectoryMode=0700
+# On stop only the service gets a signal. It saves the named sandboxes, then all is killed.
+KillMode=mixed
+TimeoutStopSec=400
+
+# Root, unlike the other services: runsc needs it to set up namespaces and
+# cgroups. The sandboxes themselves run without privileges.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_SETFCAP
+
+# Each sandbox gets a cgroup below this one, with limits from main.rs.
+Delegate=yes
+DelegateSubgroup=supervisor
+OOMPolicy=continue
+
+# Caps for all sandboxes together. Between High and Max everything crawls, so keep them close.
+MemoryHigh=2450M
+MemoryMax=2500M
+MemorySwapMax=0
+CPUQuota=250%
+TasksMax=8192
+LimitNOFILE=8192
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelModules=true
+ProtectClock=true
+
+[Install]
+WantedBy=multi-user.target

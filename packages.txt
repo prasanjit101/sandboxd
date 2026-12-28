@@ -1,0 +1,15 @@
+# What `allow=packages` stands for: installing packages and fetching code.
+# Exact hosts, no wildcards. Left out because they accept uploads: upload.pypi.org, crates.io,
+# api.github.com, gist.github.com. Left out because anyone can host there: storage.googleapis.com.
+pypi.org
+files.pythonhosted.org
+registry.npmjs.org
+registry.yarnpkg.com
+nodejs.org
+github.com
+codeload.github.com
+release-assets.githubusercontent.com
+raw.githubusercontent.com
+index.crates.io
+static.crates.io
+static.rust-lang.org

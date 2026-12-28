@@ -1,0 +1,10 @@
+# keys
+/.env
+/users
+# built or downloaded, see docs/development.md
+/target
+/gvisor*
+/rootfs*
+__pycache__/
+*.egg-info/
+/python/build/

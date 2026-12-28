@@ -1,0 +1,7 @@
+name: sandboxd
+version: 1.0.0
+description: Runs Hermes' terminal, file and code tools in a sandboxd sandbox
+kind: backend
+requires_hermes: ">=1.1.0"
+requires_env:
+  - SANDBOXD_TOKEN
