@@ -144,6 +144,11 @@ for host in "127.0.0.1", "[::ffff:127.0.0.1]", "169.254.169.254", "10.0.0.1", "l
 assert api("POST", "/sandboxes?allow=https://pypi.org/")[0] == 400
 assert api("DELETE", web)[0] == api("DELETE", everything)[0] == 204
 
+# No process of a sandbox on this side knows our key, if somebody gets that far
+pids = [p for f in Path("/sys/fs/cgroup/system.slice/sandboxd.service").glob("*/cgroup.procs") for p in f.read_text().split()]
+environments = [Path(f"/proc/{p}/environ").read_bytes() for p in pids if Path(f"/proc/{p}").exists()]
+assert len(environments) > 3 and not any(token.encode() in e for e in environments)
+
 # Limits: a full disk can be cleaned up, running out of memory costs only that sandbox
 r = run(other, cmd="dd if=/dev/zero of=/tmp/big bs=1M count=3000", timeout_s=120)
 assert "disk is full" in r["stderr"], r

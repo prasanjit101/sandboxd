@@ -3,7 +3,6 @@ Description=sandboxd — gVisor sandboxes for AI agents (127.0.0.1:8030)
 After=network.target
 
 [Service]
-EnvironmentFile=/opt/services/sandboxd/.env
 ExecStart=/opt/services/sandboxd/target/release/sandboxd
 Restart=on-failure
 RestartSec=3

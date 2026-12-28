@@ -79,7 +79,7 @@ what changed since its last save is lost. The files are there again when the nex
 **Stop somebody at once:** set their hours to `0`.
 **Take a key away:** do that first, wait a minute, then delete the line.
 **Delete all of somebody's data:** after that, `rm -r /var/lib/sandboxd/saved/alice`.
-**Replace your own key:** change it in `.env`, then `systemctl restart sandboxd`.
+**Replace your own key:** change it in `.env`. That counts at once too.
 
 ## Who used how much
 

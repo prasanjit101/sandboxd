@@ -148,8 +148,14 @@ impl Save {
     }
 }
 
+/// A line of .env. Read from there and not from our environment, which gVisor's processes inherit.
+fn setting(name: &str) -> Option<String> {
+    let file = fs::read_to_string(format!("{HOME}/.env")).unwrap_or_default();
+    file.lines().find_map(|l| Some(l.strip_prefix(name)?.strip_prefix('=')?.trim().into()))
+}
+
 fn max_sandboxes() -> usize {
-    env::var("SANDBOXD_MAX").ok().map_or(MAX_SANDBOXES, |n| n.parse().expect("SANDBOXD_MAX is a number"))
+    setting("SANDBOXD_MAX").map_or(MAX_SANDBOXES, |n| n.parse().expect("SANDBOXD_MAX is a number"))
 }
 
 fn run_dir() -> String {
@@ -850,7 +856,7 @@ async fn write(State(app): State<Arc<App>>, Extension(user): Extension<User>, Pa
 /// All users and their keys. Ours is in .env, other people's are in `users`. That is read every time, so
 /// changes count at once.
 fn users() -> Vec<(User, String)> {
-    let own = format!("main {} any inf {}", max_sandboxes(), env::var("SANDBOXD_TOKEN").unwrap_or_default());
+    let own = format!("main {} any inf {}", max_sandboxes(), setting("SANDBOXD_TOKEN").unwrap_or_default());
     let others = fs::read_to_string(format!("{HOME}/users")).unwrap_or_default();
     let user = |line: &str| {
         let [name, max, internet, cpu_hours, key] = line.split_whitespace().collect::<Vec<_>>()[..] else { return None };
@@ -923,8 +929,7 @@ async fn usage(State(app): State<Arc<App>>, Extension(user): Extension<User>, Qu
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> io::Result<()> {
-    let token = env::var("SANDBOXD_TOKEN").unwrap_or_default();
-    assert!(token.len() >= 32, "SANDBOXD_TOKEN needs at least 32 characters");
+    assert!(setting("SANDBOXD_TOKEN").is_some_and(|t| t.len() >= 32), "SANDBOXD_TOKEN needs at least 32 characters");
     let (tx, rx) = mpsc::channel(1);
     for file in fs::read_dir(format!("{}/saved", state_dir())).into_iter().flatten().flatten().flat_map(|d| fs::read_dir(d.path())).flatten().flatten() {
         if file.path().extension().is_some_and(|e| e == "tmp") {
