@@ -2,10 +2,11 @@
 name = "sandboxd"
 version = "0.1.0"
 description = "Client for sandboxd"
+license = "Apache-2.0"
 requires-python = ">=3.10"
 
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

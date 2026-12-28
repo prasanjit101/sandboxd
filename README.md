@@ -17,6 +17,7 @@ agent = create_agent(model, tools=tools(name="chat-42"))     # LangGraph: gives 
 - **[Set it up and run it](docs/setup.md)**: a new server in one command, keys for other people, who used how much,
   backups, problems.
 - **[Have it reviewed](docs/security-review.md)**: a brief for a security reviewer, with what we know is weak.
+- **[What to build next](docs/roadmap.md)**: a proposal, in order, with what isn't known yet.
 - **[Develop it](docs/development.md)**: how it works, building, tests and benchmarks, and why things are the way they are.
 
 ## What you get
@@ -30,3 +31,8 @@ agent = create_agent(model, tools=tools(name="chat-42"))     # LangGraph: gives 
 
 **Fine for your own agents. Before you let strangers in,** put it on a server of its own and have its security reviewed:
 nobody has tried to break out of it yet. [More on that](docs/setup.md#before-you-let-strangers-in).
+Found a problem? [Report it privately](SECURITY.md).
+
+## License
+
+[Apache-2.0](LICENSE)
