@@ -20,7 +20,7 @@
         │              └─ socat 127.0.0.1:3128 ────────────┼────────────┘──> allowed hosts, port 443
         │ files: rootfs/ (read only) + a layer on disk     │
         └──────────────────────────────────────────────────┘
-          cgroup: 512 MB, 1 CPU, 1024 threads
+          cgroup: 1 GB, 1 CPU, 1024 threads
 ```
 
 **A call.** `exec` sends a message to `agent.py` in the sandbox: a frame of JSON and one of raw bytes, each with its length in
@@ -110,7 +110,7 @@ They run against the live service, next to whatever else uses it. They need root
 | | |
 | --- | --- |
 | `tests/check.py` | Does everything still work? 2 to 4 minutes. Run it after every change |
-| `tests/check.py --full` | Also with 200,000 files, and restarts in the middle of saves. A minute more. **Restarts the service** |
+| `tests/check.py --full` | Also with 400,000 files, and restarts in the middle of saves. A minute more. **Restarts the service** |
 | `tests/check_agents.py` | LangGraph, Deep Agents and the OpenAI Agents SDK with the client. 10 seconds, needs `uv` |
 | `tests/check_hermes.py` | The plugin with the real Hermes. 4 minutes |
 | `tests/bench.py` | Did it get slower? 3 minutes. Compares with the last run, the history is in `bench.jsonl`. `--docker`, `--net` and `--build` measure more |
@@ -149,13 +149,13 @@ Medians from `bench.py` on 4 shared virtual processors (AMD EPYC-Rome), 28 Decem
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Create + first command | 0.03 | 0.48 | 0.64 | 0.67 | 0.51 |
 | The same, each of 10 at once | 0.69 | 0.53 | 0.77 | 1.13 | |
-| Build job: install | 70 | 13.5 | 5.6 | 14.7 | 7.8 |
-| Build job: build | 34, or over 300 | 7.3 | 4.1 | 10.9 | 6.1 |
-| Build job: tests, 3 times | not finished | 76.5 | 40.3 | 106.7 | 67.3 |
+| Build job: install | 60 | 13.5 | 5.6 | 14.7 | 7.8 |
+| Build job: build | 29 | 7.3 | 4.1 | 10.9 | 6.1 |
+| Build job: tests, 3 times | 290 | 76.5 | 40.3 | 106.7 | 67.3 |
 
 This is **not a fair race,** so don't advertise with it. For starts, sandboxd was measured on the server itself with a sandbox kept
-ready, the others over the internet. For the build, they had 2 processors and 4 GB. With 2 processors and 2 GB sandboxd takes 32, 17
-and 198 seconds, see [the roadmap](roadmap.md#what-is-known-and-what-isnt).
+ready, the others over the internet. For the build, they had 2 processors and 4 GB, sandboxd 1 and 1 GB. With 2 and 2 GB it takes
+32, 17 and 198 seconds, see [the roadmap](roadmap.md#what-is-known-and-what-isnt).
 
 An idle sandbox takes 18 MB. Starting programs and opening files are slow because gVisor handles each system call itself. That
 is the price of not sharing the kernel.
@@ -180,6 +180,9 @@ Each of these was measured, or was a bug.
 
 **Robustness**
 - *Output goes to files, not pipes:* a background process would hold a pipe open, and the call would never end.
+- *1 GB for each sandbox:* gVisor's own memory counts too, 80 MB and more, and it is slow to give back what programs no longer use.
+  With 512 MB nothing was left for files. They were read again and again, and a build that takes half a minute took more than five in
+  3 of 7 tries. Docker did it with 512 MB each time.
 - *`memory.high` 16 MB below the limit:* data not yet written to disk counts as memory. Without this 3 of 36 fast writers were
   killed, with it 0 of 84. With a wide gap, programs that really need too much crawl for minutes instead of ending.
 - *`tini`:* without it `while kill -0 $PID` never ended, as finished jobs were not cleaned up.

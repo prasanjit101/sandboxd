@@ -90,7 +90,7 @@ A name has 1 to 64 letters, digits, `-` or `_`.
   call is only saved when the sandbox ends or expires.
 - **What:** all files that differ from the image, wherever they are. Running programs are not saved.
 - **How long:** a sandbox stands still while it is saved: 10 ms for a few files, a second or two for a large project,
-  10 seconds for a full disk. Large ones are saved less often. More than about 100,000 files can't be saved.
+  10 seconds for a full disk. Large ones are saved less often. More than about 200,000 files can't be saved.
 - **If it fails:** the sandbox goes on, and the call that wanted to end it fails with 507. The last good save stays.
   `box.delete(save=False)` ends it without saving.
 - **Together:** several programs can use one name at once, with the same `allow`. It ends for all when one ends it.
@@ -142,7 +142,7 @@ like this is reachable from other calls to the same sandbox (`curl localhost:300
 
 | | |
 | --- | --- |
-| CPU, memory, disk | 1 CPU, 512 MB, 2 GB. Out of memory, the sandbox dies; with a full disk it goes on |
+| CPU, memory, disk | 1 CPU, 1 GB, 2 GB. Programs can use some 700 MB, the rest is for gVisor and for files in use. Out of memory, the sandbox dies; with a full disk it goes on |
 | Lifetime | Ends 15 minutes after the last call. `ttl_s` changes that, up to a day |
 | One call | 60 seconds. `timeout_s` changes that, up to an hour |
 | Output | The last 1 MB of each of stdout and stderr, then `truncated` is true |

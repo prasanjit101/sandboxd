@@ -155,7 +155,7 @@ df -h /var/lib/sandboxd               # room for disks and saves?
 /opt/services/sandboxd/tests/check.py # does everything work? two to four minutes, next to normal use
 ```
 
-`The kernel OOM killer killed some processes in this unit` in the journal is normal: a sandbox used more than 512 MB.
+`The kernel OOM killer killed some processes in this unit` in the journal is normal: a sandbox used more than 1 GB.
 
 | Problem | Reason |
 | --- | --- |

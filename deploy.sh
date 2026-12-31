@@ -93,7 +93,7 @@ switch() {
     # Measured now, as the sandboxes that ran had their disks on it. /var/lib/sandboxd isn't there at first.
     disk=$( (df -BM --output=avail /var/lib /var/lib/sandboxd 2>/dev/null || true) | tail -1 | tr -dc 0-9)
     memory=$(($(awk '/^MemTotal/ {print $2}' /proc/meminfo) * 85 / 100 / 1024))
-    n=$((memory * 3 / 2 / 512))
+    n=$((memory * 3 / 1024)) # of 1 GB each: three times what there is, as hardly any use all of theirs at once
     [ $n -le $((disk * 6 / 10 / 2048)) ] || n=$((disk * 6 / 10 / 2048))
     per_sandbox=$((n > 16 ? n * 512 : 8192)) # as in sandboxd.service, which is for 16
     mkdir -p /etc/systemd/system/sandboxd.service.d

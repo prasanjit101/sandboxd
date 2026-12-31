@@ -56,7 +56,7 @@ BUILD = {
     "build job: build": "cd marked; npm run build",
     "build job: tests, 3 times": "cd marked; for i in 1 2 3; do npm test; done",
 }
-BUILD_LIMIT = 300  # seconds for each step. The slowest of theirs takes 107
+BUILD_LIMIT = 600  # seconds for each step. The tests take 300 with 1 CPU, the slowest of theirs 107
 
 
 class Docker:
@@ -66,7 +66,7 @@ class Docker:
         self.id = self._send("POST", "create", {
             "Image": "sandboxd-bench", "User": "1000", "WorkingDir": "/home/user", "Cmd": ["sleep", "infinity"],
             "Env": ["HOME=/home/user", "PATH=/usr/local/bin:/usr/bin:/bin"],
-            "HostConfig": {"Memory": 512 << 20, "MemorySwap": 512 << 20, "NanoCpus": 10**9, "PidsLimit": 1024,
+            "HostConfig": {"Memory": 1 << 30, "MemorySwap": 1 << 30, "NanoCpus": 10**9, "PidsLimit": 1024,
                            "Init": True, "NetworkMode": "bridge" if allow else "none"}})["Id"]
         self._send("POST", f"{self.id}/start")
 

@@ -42,7 +42,7 @@ use usage::{Counted, Usage};
 
 const HOME: &str = "/opt/services/sandboxd";
 const MAX_SANDBOXES: usize = 16; // unless SANDBOXD_MAX is set. The two ready ones included. Times DISK must fit on the disk
-const MEMORY: u64 = 512 << 20; // per sandbox; sandboxd.service caps the total
+const MEMORY: u64 = 1 << 30; // per sandbox, gVisor's own included; sandboxd.service caps the total
 const DISK: &str = "2g"; // per sandbox
 const SAVES: u64 = 5 << 30; // of one user, compressed. With more than this, nothing new is saved
 const SAVE_EVERY: Duration = Duration::from_secs(30); // while it is used, so that little is lost if it dies

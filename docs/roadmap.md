@@ -46,10 +46,10 @@ In this order.
 
 ### 1. Sizes, and a file for them
 
-**Today** each sandbox has 1 CPU, 512 MB and 2 GB of disk. That is too little for ordinary work: [building a small JavaScript
-library](#what-is-known-and-what-isnt) takes half a minute or more than five, by chance, and its tests never got to the end.
-Anthropic suggests starting with 1 GB and 5 GB for each agent. And the sizes are constants in `main.rs`, so changing one needs a
-compiler, which a server made by `deploy.sh` doesn't have.
+**Today** each sandbox has 1 CPU, 1 GB and 2 GB of disk. Until 31 December 2026 it was 512 MB, with which [building a small JavaScript
+library](#what-is-known-and-what-isnt) took half a minute or more than five, by chance. With 1 CPU its tests still fail
+sometimes, as one of them is too slow. Anthropic suggests starting with 1 GB and 5 GB for each agent. And the sizes are constants in `main.rs`, so
+changing one needs a compiler, which a server made by `deploy.sh` doesn't have.
 
 **Change:**
 
@@ -63,13 +63,16 @@ This is more than reading a file:
 - The server has to count memory and disk, not sandboxes, and each user needs a total.
 - The total for all stays where it is, with systemd. sandboxd reads it from there, and doesn't start if the file asks for more than
   that, or for something it doesn't know. The same number in two places would differ one day.
-- `deploy.sh` fits the number of sandboxes to 512 MB and 2 GB. It has to use the file, and leave it alone when it is there.
-- Saves stop at 3 GB unpacked, at about 100,000 files, and at 5 GB for each user. Larger disks need larger limits, and standing
+- `deploy.sh` fits the number of sandboxes to 1 GB and 2 GB. It has to use the file, and leave it alone when it is there.
+- Saves stop at 3 GB unpacked, at about 200,000 files, and at 5 GB for each user. Larger disks need larger limits, and standing
   still for longer while saving.
 - The two sandboxes kept ready have the standard size. Others take about 0.2 s to start.
 
-**Which sizes:** 1 GB and 1 CPU for those who don't ask, as 512 MB makes builds crawl. Up to at least 2 GB and 2 CPUs, as the second
-one halves the time of a build. With 1 GB half as many fit on a server, and `tests/check.py` needs 8.
+**Which sizes:** 1 GB and 1 CPU for those who don't ask, as now. Up to at least 2 GB and 2 CPUs, as the second one halves the time of
+a build.
+
+**End what crawls.** Close to its limit a sandbox can still crawl for minutes instead of ending. It should end with a message that
+says why, but never one that is only slow.
 
 **Done when** a sandbox with 1 GB and 5 GB can be filled, saved and started again, a user can't get more than their total, and
 `tests/bench.py --build` gets to the end with 2 GB and 2 CPUs.
@@ -160,12 +163,12 @@ Tried on 28 December 2026 with Agent SDK 0.2.205 and a stand-in for the model:
 | Memory while it installs pandas and writes a spreadsheet | 232 MB at most |
 
 The [build job that AIMultiple measures hosted sandboxes with](https://aimultiple.com/ai-agent-sandbox), tried on 31 December 2026.
-For more than 512 MB the limits of a running sandbox were raised by hand:
+The limit was 512 MB then, for more those of a running sandbox were raised by hand:
 
 | | Install | Build | Tests, 3 times |
 | --- | --- | --- | --- |
-| 1 CPU, 512 MB, as today | 70 s | 32 to 37 s in 4 of 7 tries, more than 5 minutes in 3 | Never got to the end |
-| 1 CPU, 1 GB, 2 tries | 61 s | 30 and 33 s | About 70 s each, but 5 of 6 failed: one test took over the second it may take |
+| 1 CPU, 512 MB | 70 s | 32 to 37 s in 4 of 7 tries, more than 5 minutes in 3 | Never got to the end |
+| 1 CPU, 1 GB, as now, 5 tries | 60 s | 28 to 33 s | 94 to 115 s each when they pass. 5 of 10 failed: one test took over the second it may take |
 | 1 CPU, 2 GB | 65 s | 34 s | 75 s each, all 3 failed like that |
 | 2 CPUs, 2 GB | 32 s | 17 s | 198 s, passed |
 | E2B, 2 CPUs, 4 GB | 13.5 s | 7.3 s | 76.5 s |

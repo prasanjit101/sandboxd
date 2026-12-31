@@ -121,7 +121,7 @@ No need to report these, but tell us if one is worse than we think.
 
 `tests/check.py` tries, on each change: running, reading, writing and deleting with another user's key, also with ids written
 differently; names with `..` and `/`; addresses of this machine and private networks through the proxy; a full disk, too much memory,
-200,000 files; interrupting at random moments; restarts in the middle of saves; whether our key is in any process of a sandbox. A
+400,000 files; interrupting at random moments; restarts in the middle of saves; whether our key is in any process of a sandbox. A
 review of the code for saving, and 13 minutes of random use with restarts and crashes, found 18 problems, which are fixed.
 
 **Not tested:** escape from a sandbox, hostile answers from `agent.py`, hostile saves, many users at once under load, anything on a real

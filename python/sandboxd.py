@@ -158,7 +158,7 @@ def tools(allow="", ttl_s=3600, name=None):
                     if box is mine:
                         box = None
                 if e.status == 410:  # not run again, it may have done half of its work
-                    return f"[the sandbox died while this ran, probably out of memory (512 MB). The next call gets a new one, {files}]"
+                    return f"[the sandbox died while this ran, probably out of memory (1 GB). The next call gets a new one, {files}]"
                 note = f"[the sandbox had ended, this ran in a new one, {files}]\n"
         out = r.stdout + r.stderr
         if len(out) > 30_000:

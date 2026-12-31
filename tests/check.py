@@ -153,6 +153,15 @@ assert len(environments) > 3 and not any(token.encode() in e for e in environmen
 r = run(other, cmd="dd if=/dev/zero of=/tmp/big bs=1M count=3000", timeout_s=120)
 assert "disk is full" in r["stderr"], r
 assert run(other, cmd="rm /tmp/big && echo ok > small && cat small")["stdout"] == "ok\n"
+# A program with 460 MB, next to others whose files are in the sandbox. gVisor's own memory counts for the sandbox too. With a
+# limit of 512 MB nothing was left for files, they were read again and again, and what takes 3 seconds took minutes.
+hungry = new()
+r = run(hungry, python="""import shutil, subprocess
+shutil.copy(shutil.which("node"), "mynode")
+x = b"1" * (460 << 20)
+for _ in range(10): subprocess.run(["./mynode", "-e", "1"], check=True)""", timeout_s=15)
+assert r["exit_code"] == 0, r
+assert api("DELETE", hungry)[0] == 204
 assert api("POST", other + "/exec", {"python": "x = b'1' * (1 << 30)"})[0] == 410
 assert api("POST", other + "/exec", {"cmd": "true"})[0] == 404
 assert run(sb, cmd="echo alive")["stdout"] == "alive\n"
@@ -298,7 +307,7 @@ try:
     if "--full" in sys.argv:
         # Too many files to save: the user is told, the sandbox and the last good save stay
         box.run("""cd p; python3 -c 'import os
-for i in range(200_000):
+for i in range(400_000):
     if i % 1000 == 0: os.mkdir(f"m{i}"); d = f"m{i}"
     open(f"{d}/{i}", "w").close()'""", timeout_s=600)
         try:
