@@ -5,6 +5,7 @@
     tests/bench.py --note "new gVisor"   # says in the history what changed
     tests/bench.py --net                 # also real downloads, which vary with the internet
     tests/bench.py --docker              # also plain Docker with the same files and limits, 3 minutes more
+    tests/bench.py --build "build job"   # only a real build, which others publish numbers for. Up to 15 minutes
     tests/bench.py git files             # only what has "git" or "files" in its name
 
 To add a workload, add a line to WORK or NET. Changing an existing one makes its history meaningless, so rename it.
@@ -43,6 +44,19 @@ NET = {
     "uv install pandas": ("uv venv v", "UV_CACHE_DIR=./cache uv pip install -p v pandas==2.3.3"),
     "git clone flask": ("", "git clone --depth 1 -b 3.1.2 https://github.com/pallets/flask"),
 }
+
+# The build job of https://aimultiple.com/ai-agent-sandbox, which measures hosted sandboxes with it. Don't change it: it is only
+# worth something as long as it is the same as theirs. One new sandbox, step after step, each once.
+BUILD = {
+    "build job: install": """
+        curl -fsSL https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz -o node.txz
+        curl -fsSL https://github.com/markedjs/marked/archive/refs/tags/v18.3.0.tar.gz -o marked.tgz
+        mkdir node marked; tar -xJf node.txz -C node --strip-components=1; tar -xzf marked.tgz -C marked --strip-components=1
+        cd marked; npm ci""",
+    "build job: build": "cd marked; npm run build",
+    "build job: tests, 3 times": "cd marked; for i in 1 2 3; do npm test; done",
+}
+BUILD_LIMIT = 300  # seconds for each step. The slowest of theirs takes 107
 
 
 class Docker:
@@ -118,6 +132,22 @@ def measure(new, net, wanted):
         basics["10 commands at once in one sandbox"] = lambda: ms(lambda: list(pool.map(box.run, ["true"] * 10)), 20) / 10
         basics["write 1 MB file through the api"] = lambda: ms(lambda: box.write("f", bytes(1 << 20)), 30)
         basics["read 1 MB file through the api"] = lambda: ms(lambda: box.read("f"), 30)
+    def burst():
+        """Like "10 created at once", but how long each of them takes until it has run something."""
+        def one(_):
+            start = time.perf_counter()
+            boxes.append(b := new())
+            b.run("true")
+            return (time.perf_counter() - start) * 1000
+
+        times = []
+        for _ in range(4):
+            clear(1)
+            times += pool.map(one, range(10))
+        clear()
+        return statistics.median(times)
+
+    basics["create + first command, each of 10 at once"] = burst  # after "delete", which uses up the ones before
     # These need what the ones before them made
     needs = {"command, 10 sandboxes at once": "10 created at once", "delete": "10 created at once",
              "read 1 MB file through the api": "write 1 MB file through the api"}
@@ -144,6 +174,27 @@ def measure(new, net, wanted):
         if wanted(name):
             yield name, workload(*w)
     box.delete()
+
+
+def build_job(new, wanted):
+    """Yields names and values. None is a step that failed or took too long, the ones after it are left out.
+
+    marked's tests fail when a single one takes a second, which happens in slow sandboxes. AIMultiple counts that as failed too.
+    """
+    if not any(map(wanted, BUILD)):
+        return
+    box = new("packages")
+    try:
+        for name, cmd in BUILD.items():
+            start = time.perf_counter()
+            r = box.run(f"set -e; export PATH=~/node/bin:$PATH; cd ~; {cmd}", timeout_s=BUILD_LIMIT)
+            took = (time.perf_counter() - start) * 1000
+            yield name, took if r.exit_code == 0 else None
+            if r.exit_code != 0:
+                why = re.findall("(?:Error|ERR!|fatal|curl:).*", getattr(r, "stdout", "") + getattr(r, "stderr", ""))
+                return print(f"  after {took / 1000:.0f} s, exit code {r.exit_code}: {why[-1][:150] if why else ''}")
+    finally:
+        box.delete()
 
 
 def saves(wanted):
@@ -190,6 +241,7 @@ def main():
     args.add_argument("names", nargs="*")
     args.add_argument("--net", action="store_true")
     args.add_argument("--docker", action="store_true")
+    args.add_argument("--build", action="store_true")
     args.add_argument("--note", default="")
     args = args.parse_args()
 
@@ -211,6 +263,8 @@ def main():
         subprocess.run(f"tar -C {root}/rootfs -c . | docker import - sandboxd-bench", shell=True, check=True, stdout=subprocess.DEVNULL)
         try:
             run["docker"] = dict(measure(Docker, args.net, wanted))
+            if args.build:
+                run["docker"].update(build_job(Docker, wanted))
         finally:
             subprocess.run("docker ps -aqf ancestor=sandboxd-bench | xargs -r docker rm -f; docker rmi sandboxd-bench",
                            shell=True, stdout=subprocess.DEVNULL)
@@ -218,13 +272,15 @@ def main():
     def last(kind, name):
         return next((b[kind][name] for b in reversed(before) if name in b[kind]), None)
 
-    print(f"{'milliseconds, median':38} {'now':>8} {'last':>8} {'change':>8} {'docker':>8}")
+    print(f"{'milliseconds, median':42} {'now':>8} {'last':>8} {'change':>8} {'docker':>8}")
 
     def show(name, value):
-        run["sandboxd"][name] = round(value, 2)
+        run["sandboxd"][name] = value and round(value, 2)
+        if value is None:
+            return print(f"{name:42}   failed", flush=True)
         old, docker = last("sandboxd", name), run["docker"].get(name) or last("docker", name)
         change = value / old - 1 if old else 0
-        print(f"{name:38} {value:8.1f} {f'{old:.1f}' if old else '':>8} {f'{change:+.0%}' if old else '':>8} "
+        print(f"{name:42} {value:8.1f} {f'{old:.1f}' if old else '':>8} {f'{change:+.0%}' if old else '':>8} "
               f"{f'{docker:.1f}' if docker else '':>8}{'  <- slower' if change > 0.3 else ''}", flush=True)
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so that `finally` runs
@@ -233,10 +289,12 @@ def main():
             show(name, value)
         for name, value in saves(wanted):
             show(name, value)
+        for name, value in build_job(Sandbox, wanted) if args.build else ():
+            show(name, value)
         if wanted("idle memory (MB)"):
             show("idle memory (MB)", idle_memory())
     finally:  # keeps what was measured when interrupted
-        run["docker"] = {k: round(v, 2) for k, v in run["docker"].items()}
+        run["docker"] = {k: v and round(v, 2) for k, v in run["docker"].items()}
         if run["sandboxd"]:
             with HISTORY.open("a") as f:
                 f.write(json.dumps(run) + "\n")

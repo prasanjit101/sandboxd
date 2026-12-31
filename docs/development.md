@@ -113,7 +113,7 @@ They run against the live service, next to whatever else uses it. They need root
 | `tests/check.py --full` | Also with 200,000 files, and restarts in the middle of saves. A minute more. **Restarts the service** |
 | `tests/check_agents.py` | LangGraph, Deep Agents and the OpenAI Agents SDK with the client. 10 seconds, needs `uv` |
 | `tests/check_hermes.py` | The plugin with the real Hermes. 4 minutes |
-| `tests/bench.py` | Did it get slower? 3 minutes. Compares with the last run, the history is in `bench.jsonl`. `--docker` and `--net` measure more |
+| `tests/bench.py` | Did it get slower? 3 minutes. Compares with the last run, the history is in `bench.jsonl`. `--docker`, `--net` and `--build` measure more |
 
 - No API key is needed: scripts play the model.
 - **A bug gets a check that fails, then the fix.** Almost every odd line in `check.py` is a bug that happened.
@@ -141,6 +141,21 @@ Medians from `bench.py` on 4 shared virtual processors (AMD EPYC-Rome), 28 Decem
 | Read 5000 files | 2003 | 181 |
 | End and save, 5000 files | 273 | |
 | Start from that save | 343 | |
+
+**Next to hosted sandboxes,** as [AIMultiple](https://aimultiple.com/ai-agent-sandbox) measured them from November 27 to December 28,
+2026. sandboxd on December 31. Medians in seconds:
+
+| s | sandboxd | E2B | Daytona | Modal | Vercel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Create + first command | 0.03 | 0.48 | 0.64 | 0.67 | 0.51 |
+| The same, each of 10 at once | 0.69 | 0.53 | 0.77 | 1.13 | |
+| Build job: install | 70 | 13.5 | 5.6 | 14.7 | 7.8 |
+| Build job: build | 34, or over 300 | 7.3 | 4.1 | 10.9 | 6.1 |
+| Build job: tests, 3 times | not finished | 76.5 | 40.3 | 106.7 | 67.3 |
+
+This is **not a fair race,** so don't advertise with it. For starts, sandboxd was measured on the server itself with a sandbox kept
+ready, the others over the internet. For the build, they had 2 processors and 4 GB. With 2 processors and 2 GB sandboxd takes 32, 17
+and 198 seconds, see [the roadmap](roadmap.md#what-is-known-and-what-isnt).
 
 An idle sandbox takes 18 MB. Starting programs and opening files are slow because gVisor handles each system call itself. That
 is the price of not sharing the kernel.
