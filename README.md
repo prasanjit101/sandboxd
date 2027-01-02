@@ -22,7 +22,7 @@ agent = create_agent(model, tools=tools(name="chat-42"))     # LangGraph: gives 
 
 ## What you get
 
-- Each sandbox has 1 CPU, 1 GB of memory and 2 GB of disk, with Python, Node, git, a C compiler and more.
+- Each sandbox has up to 2 CPUs, 1 GB of memory and 2 GB of disk, with Python, Node, git, a C compiler and more.
 - No internet access unless you ask for it, and then only to the domains you name.
 - Files of named sandboxes are saved by themselves and can be copied. Running programs are not saved.
 - Several users with a key each, who don't see each other.

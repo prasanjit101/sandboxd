@@ -142,7 +142,7 @@ like this is reachable from other calls to the same sandbox (`curl localhost:300
 
 | | |
 | --- | --- |
-| CPU, memory, disk | 1 CPU, 1 GB, 2 GB. Programs can use some 700 MB, the rest is for gVisor and for files in use. Out of memory, the sandbox dies; with a full disk it goes on |
+| CPU, memory, disk | 2 CPUs, or less while others are busy, 1 GB, 2 GB. Programs can use some 700 MB, the rest is for gVisor and for files in use. Out of memory, the sandbox dies; with a full disk it goes on |
 | Lifetime | Ends 15 minutes after the last call. `ttl_s` changes that, up to a day |
 | One call | 60 seconds. `timeout_s` changes that, up to an hour |
 | Output | The last 1 MB of each of stdout and stderr, then `truncated` is true |

@@ -161,6 +161,13 @@ shutil.copy(shutil.which("node"), "mynode")
 x = b"1" * (460 << 20)
 for _ in range(10): subprocess.run(["./mynode", "-e", "1"], check=True)""", timeout_s=15)
 assert r["exit_code"] == 0, r
+# Two processors: with one, npm and the like take twice as long. Less than 2 here, as others may be busy. Not measured inside,
+# as gVisor also counts the time in which a sandbox has to stand still.
+usage = Path("/sys/fs/cgroup/system.slice/sandboxd.service", hungry.split("/")[-1], "cpu.stat")
+before, start = int(usage.read_text().split()[1]), time.time()
+run(hungry, cmd="for i in 1 2; do timeout 3 python3 -c 'while 1: pass' & done; wait")
+used_cpus = (int(usage.read_text().split()[1]) - before) / 1e6 / (time.time() - start)
+assert used_cpus > 1.3, used_cpus
 assert api("DELETE", hungry)[0] == 204
 assert api("POST", other + "/exec", {"python": "x = b'1' * (1 << 30)"})[0] == 410
 assert api("POST", other + "/exec", {"cmd": "true"})[0] == 404
@@ -427,7 +434,7 @@ try:
     now, seconds = used(alice), time.time() - start
     more = {k: now[k] - before_it[k] for k in now}
     assert more["sandboxes"] == 1 and 0 < more["sent_bytes"] < more["received_bytes"], more
-    assert 3 < more["sandbox_seconds"] <= seconds and 2 < more["cpu_seconds"] < seconds + 1, (more, seconds)
+    assert 3 < more["sandbox_seconds"] <= seconds and 2 < more["cpu_seconds"] < 2 * seconds + 1, (more, seconds)
     assert more["saved_gb_hours"] > 0, more
     assert used(token)["sandbox_seconds"] == now["sandbox_seconds"] and not used(bob), "main sees all, others only their own"
     assert set(api("GET", "/usage", token=bob)[1]) <= {"check-bob"}

@@ -20,7 +20,7 @@
         │              └─ socat 127.0.0.1:3128 ────────────┼────────────┘──> allowed hosts, port 443
         │ files: rootfs/ (read only) + a layer on disk     │
         └──────────────────────────────────────────────────┘
-          cgroup: 1 GB, 1 CPU, 1024 threads
+          cgroup: 1 GB, 2 CPUs, 1024 threads
 ```
 
 **A call.** `exec` sends a message to `agent.py` in the sandbox: a frame of JSON and one of raw bytes, each with its length in
@@ -124,23 +124,23 @@ They run against the live service, next to whatever else uses it. They need root
 
 ## Speed
 
-Medians from `bench.py` on 4 shared virtual processors (AMD EPYC-Rome), 28 December 2026. Docker has the same files and limits.
+Medians from `bench.py` on 4 shared virtual processors (AMD EPYC-Rome), 31 December 2026. Docker has the same files and limits.
 
 | ms | sandboxd | Docker |
 | --- | ---: | ---: |
-| Create + first command | 32 | 235 |
-| Create + first command, none ready | 165 | 237 |
-| A command | 14 | 53 |
-| A line of Python | 27 | 67 |
-| Start Node | 226 | 80 |
-| Calculate in Python | 3228 | 2781 |
-| Compile C++ | 1255 | 720 |
-| `npm install express` | 7015 | 3952 |
-| Search 5000 files | 485 | 120 |
-| Commit 5000 files | 5601 | 851 |
-| Read 5000 files | 2003 | 181 |
-| End and save, 5000 files | 273 | |
-| Start from that save | 343 | |
+| Create + first command | 33 | 234 |
+| Create + first command, none ready | 151 | 208 |
+| A command | 12 | 52 |
+| A line of Python | 20 | 67 |
+| Start Node | 149 | 89 |
+| Calculate in Python | 2860 | 2752 |
+| Compile C++ | 1041 | 692 |
+| `npm install express` | 5151 | 3298 |
+| Search 5000 files | 213 | 92 |
+| Commit 5000 files | 2679 | 811 |
+| Read 5000 files | 852 | 185 |
+| End and save, 5000 files | 173 | |
+| Start from that save | 296 | |
 
 **Next to hosted sandboxes,** as [AIMultiple](https://aimultiple.com/ai-agent-sandbox) measured them from November 27 to December 28,
 2026. sandboxd on December 31. Medians in seconds:
@@ -148,14 +148,14 @@ Medians from `bench.py` on 4 shared virtual processors (AMD EPYC-Rome), 28 Decem
 | s | sandboxd | E2B | Daytona | Modal | Vercel |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Create + first command | 0.03 | 0.48 | 0.64 | 0.67 | 0.51 |
-| The same, each of 10 at once | 0.69 | 0.53 | 0.77 | 1.13 | |
-| Build job: install | 60 | 13.5 | 5.6 | 14.7 | 7.8 |
-| Build job: build | 29 | 7.3 | 4.1 | 10.9 | 6.1 |
-| Build job: tests, 3 times | 290 | 76.5 | 40.3 | 106.7 | 67.3 |
+| The same, each of 10 at once | 0.59 | 0.53 | 0.77 | 1.13 | |
+| Build job: install | 29 | 13.5 | 5.6 | 14.7 | 7.8 |
+| Build job: build | 14 | 7.3 | 4.1 | 10.9 | 6.1 |
+| Build job: tests, 3 times | 166 | 76.5 | 40.3 | 106.7 | 67.3 |
 
 This is **not a fair race,** so don't advertise with it. For starts, sandboxd was measured on the server itself with a sandbox kept
-ready, the others over the internet. For the build, they had 2 processors and 4 GB, sandboxd 1 and 1 GB. With 2 and 2 GB it takes
-32, 17 and 198 seconds, see [the roadmap](roadmap.md#what-is-known-and-what-isnt).
+ready, the others over the internet. For the build, all had 2 processors, the others 4 GB and sandboxd 1. More on it
+in [the roadmap](roadmap.md#what-is-known-and-what-isnt).
 
 An idle sandbox takes 18 MB. Starting programs and opening files are slow because gVisor handles each system call itself. That
 is the price of not sharing the kernel.
@@ -183,6 +183,9 @@ Each of these was measured, or was a bug.
 - *1 GB for each sandbox:* gVisor's own memory counts too, 80 MB and more, and it is slow to give back what programs no longer use.
   With 512 MB nothing was left for files. They were read again and again, and a build that takes half a minute took more than five in
   3 of 7 tries. Docker did it with 512 MB each time.
+- *Two processors for each sandbox:* `npm ci` and builds take half as long as with one. The cap for all sandboxes stays where it was, so
+  several busy ones share it. That slows the others down: next to two that use all they can, a short command takes 50 to 280
+  ms instead of 17, and one in 20 takes 0.2 to 0.5 s.
 - *`memory.high` 16 MB below the limit:* data not yet written to disk counts as memory. Without this 3 of 36 fast writers were
   killed, with it 0 of 84. With a wide gap, programs that really need too much crawl for minutes instead of ending.
 - *`tini`:* without it `while kill -0 $PID` never ended, as finished jobs were not cleaned up.

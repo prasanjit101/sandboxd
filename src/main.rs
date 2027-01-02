@@ -250,7 +250,7 @@ fn spec(id: &str, restored: bool) -> io::Result<Value> {
             "namespaces": [{"type": "pid"}, {"type": "ipc"}, {"type": "uts"}, {"type": "mount"}, {"type": "network"}],
             "resources": {
                 "memory": {"limit": MEMORY, "swap": MEMORY},
-                "cpu": {"quota": 100_000, "period": 100_000},
+                "cpu": {"quota": 200_000, "period": 100_000}, // two processors, sandboxd.service caps the total
                 "pids": {"limit": 1024},
             },
         },
