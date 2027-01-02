@@ -1,10 +1,12 @@
 # What to build next
 
-A proposal from 28 December 2026, changed on 31 December after a comparison with hosted sandboxes. The four steps are not built yet.
+A proposal from 28 December 2026, changed on 31 December after a comparison with hosted sandboxes, and on
+2 January 2027 after one with Bloodhut. The four steps are not built yet.
 
 - [The goal](#the-goal)
 - [Open source first](#open-source-first)
 - [Step 0: find out cheaply](#step-0-find-out-cheaply)
+- [Small things, at any time](#small-things-at-any-time)
 - [Step 1: needed for the first client](#step-1-needed-for-the-first-client)
 - [Step 2: before you host it for other people](#step-2-before-you-host-it-for-other-people)
 - [Step 3: when somebody asks](#step-3-when-somebody-asks)
@@ -40,15 +42,36 @@ Before building anything:
 4. **Measure starts from another machine.** `bench.py` runs on the server itself, others are measured over the internet. Until then
    don't say that sandboxd starts faster than they do.
 
+## Small things, at any time
+
+Neither needs anything else first.
+
+**Store only a hash of the keys in `users`.** Today they are in plain text, so who reads that file or a backup of it can use them all.
+SHA-256 is enough, as the keys are long and random. Yours in `.env` stays readable, as programs on the server use it.
+
+**Keep a shell ready in each sandbox,** as two sandboxes are kept ready already. Most of the time of a short command goes into starting
+`bash`. Instead, `agent.py` starts the next one ahead, and it waits for its command in a pipe. Tried with a changed `agent.py` on
+2 January 2027, without the HTTP part, medians with a short break before each command:
+
+| ms | Today | A shell ready |
+| --- | ---: | ---: |
+| First command in a new sandbox | 18 | 6 |
+| `true` | 16 | 5 |
+| `ls` | 25 | 20 |
+
+- It takes 1 MB more for each sandbox. Doing the same for Python code gets that from 24 to 10 ms, but takes 11 MB more, so leave it out.
+- Nobody notices this while an agent thinks for seconds. It helps programs that run many short commands.
+- To solve: error messages begin with `/dev/fd/4:` instead of `bash:`, a command may kill the shell that waits, and commands without a
+  break between them gain less.
+
 ## Step 1: needed for the first client
 
 In this order.
 
 ### 1. Sizes, and a file for them
 
-**Today** each sandbox has 1 CPU, 1 GB and 2 GB of disk. Until 31 December 2026 it was 512 MB, with which [building a small JavaScript
-library](#what-is-known-and-what-isnt) took half a minute or more than five, by chance. With 1 CPU its tests still fail
-sometimes, as one of them is too slow. Anthropic suggests starting with 1 GB and 5 GB for each agent. And the sizes are constants in `main.rs`, so
+**Today** each sandbox has 2 CPUs, 1 GB and 2 GB of disk. Until 31 December 2026 it was 1 CPU and 512 MB, with which [building a small JavaScript
+library](#what-is-known-and-what-isnt) took half a minute or more than five, by chance. Anthropic suggests starting with 1 GB and 5 GB for each agent. And the sizes are constants in `main.rs`, so
 changing one needs a compiler, which a server made by `deploy.sh` doesn't have.
 
 **Change:**
@@ -68,28 +91,36 @@ This is more than reading a file:
   still for longer while saving.
 - The two sandboxes kept ready have the standard size. Others take about 0.2 s to start.
 
-**Which sizes:** 1 GB and 1 CPU for those who don't ask, as now. Up to at least 2 GB and 2 CPUs, as the second one halves the time of
-a build.
+**Which sizes:** 1 GB and 2 CPUs for those who don't ask, as now. Up to at least 2 GB.
 
 **End what crawls.** Close to its limit a sandbox can still crawl for minutes instead of ending. It should end with a message that
 says why, but never one that is only slow.
 
-**Done when** a sandbox with 1 GB and 5 GB can be filled, saved and started again, a user can't get more than their total, and
-`tests/bench.py --build` gets to the end with 2 GB and 2 CPUs.
+**Done when** a sandbox with 1 GB and 5 GB can be filled, saved and started again, and a user can't get more than their total.
 
 ### 2. Secrets stay outside the sandbox
 
 **Today** a key that an agent uses is in its sandbox, where a malicious email or web page can talk the agent into giving it away.
 The proxy can't help yet: it passes encrypted connections on and can't add anything to them.
 
-**Change:** a sandbox is created with secrets, each for one host. A program calls `http://127.0.0.1:3128/api.example.com/...`, and
-the proxy adds the key and goes on over HTTPS. bloodbox does it like this. The Agent SDK can use such an address for Claude, through
-`ANTHROPIC_BASE_URL`.
+**Change:** a sandbox is created with secrets, each for one host. Programs call `https://api.example.com/...` as always. For a host with a
+secret, the proxy answers with a certificate of our own that the sandbox trusts, adds the key, and goes on over an HTTPS connection of its
+own. All other hosts are passed on unread, as now. [Bloodhut](https://github.com/ogentoai/bloodhut) does it like this.
 
-**Limits:** programs that insist on `https://` can't use it. Give the agent a tool that runs outside the sandbox for those. And it
-protects the key, not what the key allows: an agent can still be talked into sending an email. So use keys that can do little.
+**The simpler way,** if that turns out to be too much: a program calls `http://127.0.0.1:3128/api.example.com/...`, and the proxy goes on
+over HTTPS with the key. bloodbox does it like this. It needs no certificate, but works only for programs whose address can be changed,
+such as the Agent SDK with `ANTHROPIC_BASE_URL`.
 
-**Done when** an agent works with Claude and one other service, and no key can be found anywhere in its sandbox or its saves.
+**Limits:**
+
+- Programs have to be told to trust our certificate, most through variables such as `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS`. Some
+  accept only their own. Give the agent a tool that runs outside the sandbox for those.
+- The key that signs our certificates never enters a sandbox.
+- The proxy then reads HTTP that an attacker wrote, so the security review has to cover it.
+- It protects the key, not what the key allows: an agent can still be talked into sending an email. So use keys that can do little.
+
+**Done when** an agent works with Claude and one other service at their normal `https://` addresses, and no key can be found anywhere in
+its sandbox or its saves.
 
 ### 3. Long jobs
 
@@ -118,7 +149,7 @@ Who runs their own server gains from these too.
 
 | | Today | Change |
 | --- | --- | --- |
-| **5. Users** | Lines in a file, keys in plain text | Create, change and revoke them through the API, and store only a hash of their keys. A platform makes one user for each client: files, limits and usage are already separate |
+| **5. Users** | Lines in a file, keys in plain text | Create, change and revoke them through the API, and [store only a hash of their keys](#small-things-at-any-time). A platform makes one user for each client: files, limits and usage are already separate |
 | **6. A log** | None | Who started what and when, and which hosts it reached. No contents |
 | **7. Limits for all users together** | Each user is limited, but many who do their worst at once can use up the service's memory and end it for all. A changed `agent.py` can answer each call with 32 MB instead of 2 | One limit for all together, and answers count by size |
 | **8. Attacks of our own** | Never tried: ways out of a sandbox, hostile answers from `agent.py`, hostile saves | Checks for these, run on a server of their own and never on the one where sandboxd is developed |
@@ -133,18 +164,30 @@ Real clients need a server of their own from the start. sandboxd may use 2.5 GB 
 | | Good to know |
 | --- | --- |
 | E2B's API | Its client reads the output of every command live, so this needs long jobs, step 1.3. Start with commands and files, tested with E2B's own Python client. E2B changes often, so it is lasting work |
-| Speed with many small files | Reading 5000 takes 12 times as long as in Docker, committing them 7 times. Find out where the time goes before changing anything: much of it is [the price of gVisor](development.md#speed) |
-| Links to a server in a sandbox | Needs a domain of its own and a wildcard certificate |
-| Clients for TypeScript, an MCP server | Until then, the HTTP API works from anywhere |
+| Speed with many small files | Reading 5000 takes 4.6 times as long as in Docker, committing them 3.3 times. See [below](#speed-with-many-files) |
+| Links to a server in a sandbox | Needs a domain of its own and a wildcard certificate. Bloodhut has it |
+| A terminal, or SSH into a sandbox | For people who want to look inside. Needs live output, step 1.3. Bloodhut has it |
+| Clients for TypeScript and the command line, an MCP server | Until then, the HTTP API works from anywhere. Bloodhut has the first two |
 | Users build their own images | Building runs their code, so that has to happen in a sandbox too |
 | A dashboard | Usage and saves can already be listed |
 | A client's office network | A tunnel for each client. sandboxes reach only public HTTPS addresses today |
 | Several servers | When one is full |
 
+### Speed with many files
+
+Looked into on 2 January 2027. The time is spread over all that gVisor does for each system call, there is no single cause to remove.
+
+| | |
+| --- | --- |
+| More processors | Helps: with 2 instead of 1, these jobs took half as long. So sizes, step 1.1, are also the way to more speed |
+| The image as one EROFS file, a larger cache for file names, Git's settings | Tried, no difference beyond noise |
+| gVisor's KVM platform (`--platform=kvm`) | Not tried, as this server has no KVM. gVisor recommends it for real machines, but not inside virtual ones |
+| Huge pages (`shmem_enabled` = `advise`) | Not tried, as it changes a setting of the whole server. gVisor can use them, and here they are off |
+
 ## Not planned
 
 - **A virtual machine monitor of our own**, like BloodVM or TachyonVM.
-- **Saving memory and running programs.** Files and the agent's conversation are enough to go on.
+- **Saving memory and running programs,** which Bloodhut does. Files and the agent's conversation are enough to go on.
 - **GPUs and full desktops.**
 
 Who needs these is better off with [E2B on their own server](https://github.com/e2b-dev/runtime/tree/main/embed), which is free. It
@@ -168,13 +211,16 @@ The limit was 512 MB then, for more those of a running sandbox were raised by ha
 | | Install | Build | Tests, 3 times |
 | --- | --- | --- | --- |
 | 1 CPU, 512 MB | 70 s | 32 to 37 s in 4 of 7 tries, more than 5 minutes in 3 | Never got to the end |
-| 1 CPU, 1 GB, as now, 5 tries | 60 s | 28 to 33 s | 94 to 115 s each when they pass. 5 of 10 failed: one test took over the second it may take |
+| 1 CPU, 1 GB, 5 tries | 60 s | 28 to 33 s | 94 to 115 s each when they pass. 5 of 10 failed: one test took over the second it may take |
 | 1 CPU, 2 GB | 65 s | 34 s | 75 s each, all 3 failed like that |
 | 2 CPUs, 2 GB | 32 s | 17 s | 198 s, passed |
+| 2 CPUs, 1 GB, as now | 27 and 29 s | 14 s twice | 166 s, passed. So did 2 more passes |
+| Docker on the same server, 2 CPUs, 2 GB | 17 s | 10 s | 35 s for one pass |
 | E2B, 2 CPUs, 4 GB | 13.5 s | 7.3 s | 76.5 s |
 
 So memory decides whether it gets done, and processors how fast. With 512 MB the sandbox drops files from memory and reads them again,
-millions of times. With the same processors as E2B it takes 2.5 times as long.
+millions of times. With as many processors as E2B it takes twice as long, mostly because of gVisor:
+it calculates as fast as Docker, but is slower with files and new processes.
 
 **Not known:**
 
